@@ -4,7 +4,8 @@ that runs without the app: evrythg's product and its released package (UC_Empowe
 tests, each in a folder of its own.
 
     dsn(pgdata, db)                    postgresql://postgres@/<db>?host=<pgdata>
-    ensure(pgdata, db, stop_at_exit)   the folder initialised, Postgres running, the database there: its DSN
+    ensure(pgdata, db, stop_at_exit)   the folder initialised, Postgres running, the database there: its DSN (its
+                                       host the folder, or where pgembed put a socket a deep folder's path cannot hold)
     stop(pgdata)                       that Postgres stopped
 
 Never a Homebrew or system Postgres: pgembed's, or ImportError.
@@ -39,10 +40,19 @@ def ensure(pgdata: Path, db: str = "iq", stop_at_exit: bool = False) -> str:
     srv.ensure_pgdata_inited()
     srv.ensure_postgres_running()
     _SERVERS[str(pgdata)] = srv
-    with psycopg.connect(dsn(pgdata, "postgres"), autocommit=True) as c:
+    host = _socket_dir(srv, pgdata)
+    with psycopg.connect(dsn(host, "postgres"), autocommit=True) as c:
         if not c.execute("SELECT 1 FROM pg_database WHERE datname = %s", (db,)).fetchone():
             c.execute("CREATE DATABASE " + db)
-    return dsn(pgdata, db)
+    return dsn(host, db)
+
+
+def _socket_dir(srv, pgdata: Path) -> Path:
+    """Where the server's socket is: `pgdata` itself, or -- its path too long for a unix socket (103 bytes on macOS),
+    as a folder deep in a clone can be -- the short runtime folder pgembed put it in instead."""
+    import urllib.parse
+    host = Path(urllib.parse.parse_qs(urllib.parse.urlsplit(srv.get_uri()).query)["host"][0])
+    return pgdata if host.resolve() == pgdata.resolve() else host
 
 
 def stop(pgdata: Path) -> None:
